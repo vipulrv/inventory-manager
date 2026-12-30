@@ -22,7 +22,7 @@ button.b.p{background:var(--pri);border-color:var(--pri);color:#fff}button.b.s{p
 .badge{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#e5e7eb}
 .low{background:#ffedd5;color:var(--warn)}.ok{background:#dcfce7;color:var(--ok)}
 .modal{position:fixed;inset:0;background:#0006;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto;z-index:5}
-.modal>div{background:#fff;border-radius:10px;padding:20px;width:min(720px,100%)}
+.modal>div{background:#fff;border-radius:10px;padding:20px;width:min(880px,100%)}
 .form{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.form label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
 .form .full{grid-column:1/-1}.err{color:#b91c1c;margin:8px 0}.mut{color:var(--mut)}
 .doc h1{margin:0}.doc .tot{font-size:18px;text-align:right;margin-top:10px}
@@ -42,8 +42,8 @@ const tabs={dashboard:'Dashboard',inventory:'Inventory',suppliers:'Suppliers',qu
 let tab='dashboard';
 const invState={q:'',cat:'',low:false,sort:'name',dir:1,focus:false};
 function sortBy(k){const S=invState;S.dir=S.sort===k?-S.dir:1;S.sort=k;S.focus=false;views.inventory()}
-function exportCsv(){const h=['Code','Brand','Name','Category','Unit','Cost price','Selling price','Stock','Reorder level'];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const csv=[h.map(q).join(',')].concat(window._rows.map(i=>[i.sku,i.brand,i.name,i.category,i.unit,i.cost,i.price,i.stock,i.reorderLevel].map(q).join(','))).join('\n');
+function exportCsv(){const h=['Code','Brand','Name','Category','Stock unit','Priced per','Weight per piece','Cost price','Selling price','Stock','Reorder level'];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv=[h.map(q).join(',')].concat(window._rows.map(i=>[i.sku,i.brand,i.name,i.category,i.unit,i.priceUnit,i.weightPerPiece,i.cost,i.price,i.stock,i.reorderLevel].map(q).join(','))).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='inventory.csv';a.click()}
 $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('');
 $('#nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;render()}};
@@ -53,6 +53,10 @@ async function render(){
 }
 function modal(html){$('#modal').innerHTML=`<div class="modal"><div>${html}</div></div>`}
 function close_(){$('#modal').innerHTML=''}
+const byW=i=>!!(i.priceUnit&&String(i.priceUnit).trim()), wpp=i=>i.weightPerPiece||0;
+const sval=i=>i.stock*(byW(i)?wpp(i):1)*i.cost;               // stock value at cost
+const rate=(i,v)=>money(v)+(byW(i)?'/'+i.priceUnit:'');
+const stockTxt=i=>i.stock+' '+(i.unit||'')+(byW(i)&&wpp(i)?' (≈ '+(Math.round(i.stock*wpp(i)*100)/100)+' '+i.priceUnit+')':'');
 const stockBadge=i=>i.stock<=i.reorderLevel?`<span class="badge low">Low</span>`:`<span class="badge ok">OK</span>`;
 
 const views={
@@ -72,9 +76,9 @@ async inventory(){
   let rows=all.filter(i=>(!S.low||i.stock<=i.reorderLevel)&&(!S.cat||i.category===S.cat)&&
     (!q||[i.name,i.sku,i.brand,i.category].some(v=>(v||'').toLowerCase().includes(q))));
   const val={name:i=>i.name.toLowerCase(),brand:i=>(i.brand||'').toLowerCase(),sku:i=>i.sku.toLowerCase(),category:i=>(i.category||'').toLowerCase(),
-    cost:i=>i.cost,price:i=>i.price,margin:i=>i.price-i.cost,stock:i=>i.stock,value:i=>i.stock*i.cost}[S.sort];
+    cost:i=>i.cost,price:i=>i.price,margin:i=>i.price-i.cost,stock:i=>i.stock,value:i=>sval(i)}[S.sort];
   rows.sort((a,b)=>(val(a)>val(b)?1:val(a)<val(b)?-1:0)*S.dir);
-  const tCost=rows.reduce((s,i)=>s+i.stock*i.cost,0), tSell=rows.reduce((s,i)=>s+i.stock*i.price,0);
+  const tCost=rows.reduce((s,i)=>s+sval(i),0), tSell=rows.reduce((s,i)=>s+sval(i)/(i.cost||1)*i.price,0);
   const th=(k,l,n)=>`<th class="${n?'n ':''}sortable" onclick="sortBy('${k}')">${l}${S.sort===k?(S.dir>0?' ▲':' ▼'):''}</th>`;
   $('#main').innerHTML=`<div class="card"><div class="row"><h2 class="grow" style="margin:0">All items <span class="mut">(${rows.length} of ${all.length})</span></h2>
    <button class="b" onclick="exportCsv()">⬇ Export CSV</button><button class="b p" onclick="itemForm()">+ New item</button></div>
@@ -82,8 +86,8 @@ async inventory(){
    <select id="cat"><option value="">All categories</option>${cats.map(c=>`<option ${c===S.cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
    <label><input type="checkbox" id="low" ${S.low?'checked':''}> Low stock only</label></div>
    <div style="overflow-x:auto"><table><tr>${th('sku','Code')}${th('brand','Brand')}${th('name','Name / size')}${th('category','Category')}${th('cost','Cost price',1)}${th('price','Selling price',1)}${th('margin','Margin',1)}${th('stock','In stock',1)}${th('value','Stock value (cost)',1)}<th>Status</th><th></th></tr>
-   ${rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.brand)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td>
-   <td class="n">${i.cost>0?Math.round((i.price-i.cost)/i.cost*100)+'%':'–'}</td><td class="n">${i.stock} ${esc(i.unit)}</td><td class="n">${money(i.stock*i.cost)}</td><td>${stockBadge(i)}</td>
+   ${rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.brand)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${rate(i,i.cost)}</td><td class="n">${rate(i,i.price)}</td>
+   <td class="n">${i.cost>0?Math.round((i.price-i.cost)/i.cost*100)+'%':'–'}</td><td class="n">${esc(stockTxt(i))}</td><td class="n">${money(sval(i))}</td><td>${stockBadge(i)}</td>
    <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button> <button class="b s" onclick="itemForm(null,${i.id})">Duplicate</button> <button class="b s del" onclick="deleteItem(${i.id})">Delete</button></td></tr>`).join('')||'<tr><td colspan=11 class="mut">No items found.</td></tr>'}
    <tr style="font-weight:600"><td colspan=8>Total for ${rows.length} item(s)</td><td class="n">${money(tCost)}</td><td colspan=2 class="mut">Selling value: ${money(tSell)}</td></tr></table></div></div>`;
   window._rows=rows;
@@ -122,12 +126,13 @@ async function itemForm(id,copyId){
   if(copyId) i={...i,sku:"",stock:0};   // duplicate: keep details, new code, no stock yet
   modal(`<h2>${id?"Edit":copyId?"Duplicate item":"New"} item</h2>${copyId?`<p class="mut">Copied from <b>${esc(i.name)}</b>. Change the name or anything else, then save. Stock starts at 0; use Receive to add stock.</p>`:""}<div class="form">
    <label>Item code (optional)<input id="f_sku" placeholder="auto if blank" value="${esc(i.sku)}" ${id?"disabled":""}></label><label>Brand<input id="f_brand" value="${esc(i.brand)}"></label><label>Name<input id="f_name" value="${esc(i.name)}"></label>
-   <label>Category<input id="f_cat" value="${esc(i.category)}"></label><label>Unit<input id="f_unit" value="${esc(i.unit)}"></label>
-   <label>Cost price<input id="f_cost" type="number" step="0.01" value="${i.cost}"></label><label>Selling price<input id="f_price" type="number" step="0.01" value="${i.price}"></label>
+   <label>Category<input id="f_cat" value="${esc(i.category)}"></label><label>Stock counted in<input id="f_unit" value="${esc(i.unit)}"></label>
+   <label>Priced per (leave blank if priced per piece)<input id="f_pu" placeholder="e.g. kg" value="${esc(i.priceUnit)}"></label><label>Avg weight per piece (in that unit)<input id="f_wpp" type="number" step="any" value="${i.weightPerPiece||''}"></label>
+   <label>Cost price (per priced unit)<input id="f_cost" type="number" step="0.01" value="${i.cost}"></label><label>Selling price (per priced unit)<input id="f_price" type="number" step="0.01" value="${i.price}"></label>
    <label>Stock on hand<input id="f_stock" type="number" step="any" value="${i.stock}"></label><label>Reorder level (low-stock alert)<input id="f_re" type="number" step="any" value="${i.reorderLevel}"></label></div>
    <div class="err" id="err"></div><div class="row"><button class="b p" id="save">Save</button><button class="b" onclick="close_()">Cancel</button></div>`);
   $('#save').onclick=()=>submit(async()=>{
-    const b={sku:$('#f_sku').value,brand:$('#f_brand').value,name:$('#f_name').value,category:$('#f_cat').value,unit:$('#f_unit').value,cost:+$('#f_cost').value,price:+$('#f_price').value,stock:+$('#f_stock').value,reorderLevel:+$('#f_re').value};
+    const b={sku:$('#f_sku').value,brand:$('#f_brand').value,priceUnit:$('#f_pu').value.trim()||null,weightPerPiece:+$('#f_wpp').value||null,name:$('#f_name').value,category:$('#f_cat').value,unit:$('#f_unit').value,cost:+$('#f_cost').value,price:+$('#f_price').value,stock:+$('#f_stock').value,reorderLevel:+$('#f_re').value};
     await api(id?'/items/'+id:'/items',id?'PUT':'POST',b);
   });
 }
@@ -135,15 +140,18 @@ async function receiveForm(id){
   const [items,sups]=await Promise.all([api('/items'),api('/suppliers')]), i=items.find(x=>x.id===id);
   modal(`<h2>Receive stock: ${esc((i.brand?i.brand+' ':'')+i.name)}</h2><div class="form">
    <label class="full">Supplier<select id="r_s">${sups.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
-   <label>Quantity<input id="r_q" type="number" step="any" min="0" value="10"></label><label>Unit cost<input id="r_c" type="number" step="0.01" value="${i.cost}"></label></div>
+   <label>Quantity (${esc(i.unit)})<input id="r_q" type="number" step="any" min="0" value="10"></label>${byW(i)?`<label>Billed weight (${esc(i.priceUnit)}), from supplier bill<input id="r_w" type="number" step="any" min="0"></label>`:`<span></span>`}
+   <label>Unit cost${byW(i)?" per "+esc(i.priceUnit):""}<input id="r_c" type="number" step="0.01" value="${i.cost}"></label></div>
    <p class="mut">Adds to stock and records this supplier in the item's supply history.</p><div class="err" id="err"></div>
    <div class="row"><button class="b p" id="save">Receive</button><button class="b" onclick="close_()">Cancel</button></div>`);
-  $('#save').onclick=()=>submit(()=>api('/receive','POST',{itemId:id,supplierId:+$('#r_s').value,qty:+$('#r_q').value,unitCost:+$('#r_c').value}));
+  if(byW(i)){const q=$('#r_q'),w=$('#r_w');let touched=false;const sync=()=>{if(!touched&&wpp(i))w.value=Math.round(q.value*wpp(i)*1000)/1000};
+    w.oninput=()=>touched=true;q.oninput=sync;sync()}
+  $('#save').onclick=()=>submit(()=>api('/receive','POST',{itemId:id,supplierId:+$('#r_s').value,qty:+$('#r_q').value,weight:$('#r_w')?+$('#r_w').value:null,unitCost:+$('#r_c').value}));
 }
 async function itemSuppliers(id){
   const [list,items]=await Promise.all([api('/items/'+id+'/suppliers'),api('/items')]), i=items.find(x=>x.id===id);
   modal(`<h2>Suppliers who have supplied “${esc(i.name)}”</h2>${list.length?`<table><tr><th>Supplier</th><th>Contact</th><th class="n">Total qty</th><th>Last delivery</th><th class="n">Last cost</th></tr>
-   ${list.map(r=>`<tr><td>${esc(r.supplier.name)}</td><td>${esc(r.supplier.email)}<br><span class="mut">${esc(r.supplier.phone)}</span></td><td class="n">${r.totalQty}</td><td>${r.lastDate}</td><td class="n">${money(r.lastUnitCost)}</td></tr>`).join('')}</table>`:'<p class="mut">No supply history yet.</p>'}
+   ${list.map(r=>`<tr><td>${esc(r.supplier.name)}</td><td>${esc(r.supplier.email)}<br><span class="mut">${esc(r.supplier.phone)}</span></td><td class="n">${r.totalQty}${r.totalWeight?" ("+Math.round(r.totalWeight*100)/100+" "+(i.priceUnit||"")+")":""}</td><td>${r.lastDate}</td><td class="n">${money(r.lastUnitCost)}${i.priceUnit?"/"+esc(i.priceUnit):""}</td></tr>`).join('')}</table>`:'<p class="mut">No supply history yet.</p>'}
    <div class="row"><button class="b" onclick="close_()">Close</button></div>`);
 }
 // ---- Supplier forms ----
@@ -157,7 +165,7 @@ async function supplierForm(id){
 async function supplierItems(id,name){
   const list=await api('/suppliers/'+id+'/items');
   modal(`<h2>Items supplied by ${name}</h2>${list.length?`<table><tr><th>Code</th><th>Item</th><th class="n">Total qty</th><th>Last delivery</th><th class="n">Last cost</th></tr>
-   ${list.map(r=>`<tr><td>${esc(r.item.sku)}</td><td>${esc((r.item.brand?r.item.brand+" ":"")+r.item.name)}</td><td class="n">${r.totalQty}</td><td>${r.lastDate}</td><td class="n">${money(r.lastUnitCost)}</td></tr>`).join('')}</table>`:'<p class="mut">Nothing supplied yet.</p>'}
+   ${list.map(r=>`<tr><td>${esc(r.item.sku)}</td><td>${esc((r.item.brand?r.item.brand+" ":"")+r.item.name)}</td><td class="n">${r.totalQty}${r.totalWeight?" ("+Math.round(r.totalWeight*100)/100+" "+(r.item.priceUnit||"")+")":""}</td><td>${r.lastDate}</td><td class="n">${rate(r.item,r.lastUnitCost)}</td></tr>`).join('')}</table>`:'<p class="mut">Nothing supplied yet.</p>'}
    <div class="row"><button class="b" onclick="close_()">Close</button></div>`);
 }
 // ---- Quote / invoice ----
@@ -166,33 +174,37 @@ async function docForm(type){
   _items=await api('/items');
   modal(`<h2>New ${type.toLowerCase()}</h2><div class="form"><label>Customer<input id="d_c"></label><label>Customer email<input id="d_e"></label>
    <label class="full">Notes<textarea id="d_n" rows="2"></textarea></label></div>
-   <table style="margin-top:12px"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Line total</th><th></th></tr></thead><tbody id="lines"></tbody></table>
+   <table style="margin-top:12px"><thead><tr><th>Item</th><th class="n">Qty (pcs)</th><th class="n">Billed weight</th><th class="n">Rate</th><th class="n">Line total</th><th></th></tr></thead><tbody id="lines"></tbody></table>
    <div class="row" style="margin-top:8px"><button class="b s" onclick="addLine()">+ Add line</button><span class="grow"></span><b id="gt"></b></div>
    ${type==='INVOICE'?'<p class="mut">Creating an invoice deducts the quantities from stock.</p>':''}<div class="err" id="err"></div>
    <div class="row"><button class="b p" id="save">Create ${type.toLowerCase()}</button><button class="b" onclick="close_()">Cancel</button></div>`);
   addLine();
   $('#save').onclick=()=>submit(()=>api('/docs','POST',{type,customer:$('#d_c').value,customerEmail:$('#d_e').value,notes:$('#d_n').value,
-    lines:[...document.querySelectorAll('#lines tr')].map(r=>({itemId:+r.querySelector('select').value,qty:+r.querySelector('.q').value,price:+r.querySelector('.p').value}))}));
+    lines:[...document.querySelectorAll('#lines tr')].map(r=>({itemId:+r.querySelector('select').value,qty:+r.querySelector('.q').value,weight:r.querySelector('.w').style.visibility==='hidden'?null:+r.querySelector('.w').value,price:+r.querySelector('.p').value}))}));
 }
 function addLine(){
   const tr=document.createElement('tr');
-  tr.innerHTML=`<td><select>${_items.map(i=>`<option value="${i.id}">${esc((i.brand?i.brand+" ":"")+i.name)} (${i.stock} ${esc(i.unit)} in stock)</option>`).join('')}</select></td>
-   <td class="n"><input class="q" type="number" step="any" min="0" value="1" style="width:70px"></td><td class="n"><input class="p" type="number" step="0.01" style="width:90px"></td>
+  tr.innerHTML=`<td><select>${_items.map(i=>`<option value="${i.id}">${esc((i.brand?i.brand+" ":"")+i.name)} (${esc(stockTxt(i))} in stock)</option>`).join('')}</select></td>
+   <td class="n"><input class="q" type="number" step="any" min="0" value="1" style="width:70px"></td><td class="n"><input class="w" type="number" step="any" min="0" style="width:80px"> <span class="pu mut"></span></td><td class="n"><input class="p" type="number" step="0.01" style="width:90px"></td>
    <td class="n t"></td><td><button class="b s" onclick="this.closest('tr').remove();calc()">✕</button></td>`;
   $('#lines').appendChild(tr);
-  const sel=tr.querySelector('select'), setP=()=>{tr.querySelector('.p').value=_items.find(i=>i.id==sel.value).price;calc()};
-  sel.onchange=setP; tr.oninput=calc; setP();
+  const sel=tr.querySelector('select'), q=tr.querySelector('.q'), w=tr.querySelector('.w'); let touched=false;
+  const cur=()=>_items.find(i=>i.id==sel.value);
+  const syncW=()=>{const i=cur(); if(!byW(i))return; if(!touched&&wpp(i)) w.value=Math.round(q.value*wpp(i)*1000)/1000};
+  const setItem=()=>{const i=cur(); touched=false; tr.querySelector('.p').value=i.price;
+    w.style.visibility=byW(i)?'visible':'hidden'; tr.querySelector('.pu').textContent=byW(i)?i.priceUnit:''; w.value=''; syncW(); calc()};
+  sel.onchange=setItem; w.addEventListener('input',()=>{touched=true}); q.addEventListener('input',syncW); tr.oninput=calc; setItem();
 }
 function calc(){
-  let tot=0; document.querySelectorAll('#lines tr').forEach(r=>{const t=r.querySelector('.q').value*r.querySelector('.p').value;r.querySelector('.t').textContent=money(t);tot+=t});
+  let tot=0; document.querySelectorAll('#lines tr').forEach(r=>{const w=r.querySelector('.w'), base=w.style.visibility==='hidden'?r.querySelector('.q').value:w.value, t=base*r.querySelector('.p').value;r.querySelector('.t').textContent=money(t);tot+=t});
   const g=$('#gt'); if(g) g.textContent='Total: '+money(tot);
 }
 async function viewDoc(id){
   const d=await api('/docs/'+id);
   modal(`<div class="doc"><h1>${d.type==='QUOTE'?'QUOTATION':'INVOICE'} ${d.number}</h1><p class="mut">Date: ${d.date}${d.sourceQuoteId?' · from quote #'+d.sourceQuoteId:''} · Status: <b>${d.status}</b></p>
    <p><b>Bill to:</b> ${esc(d.customer)}<br>${esc(d.customerEmail)}</p>
-   <table><tr><th>Description</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr>
-   ${d.lines.map(l=>`<tr><td>${esc(l.description)}</td><td class="n">${l.qty}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.qty*l.price)}</td></tr>`).join('')}</table>
+   <table><tr><th>Description</th><th class="n">Qty</th><th class="n">Weight</th><th class="n">Rate</th><th class="n">Amount</th></tr>
+   ${d.lines.map(l=>`<tr><td>${esc(l.description)}</td><td class="n">${l.qty} ${esc(l.unit||"")}</td><td class="n">${l.weight?l.weight+" "+esc(l.priceUnit||""):"–"}</td><td class="n">${money(l.price)}${l.weight?"/"+esc(l.priceUnit||""):""}</td><td class="n">${money((l.weight>0?l.weight:l.qty)*l.price)}</td></tr>`).join('')}</table>
    <div class="tot">Total: <b>${money(d.total)}</b></div>${d.notes?`<p class="mut">${esc(d.notes)}</p>`:''}</div><div class="err" id="err"></div>
    <div class="row noprint" style="margin-top:14px"><button class="b" onclick="print()">🖨 Print / PDF</button>
    ${d.type==='QUOTE'&&d.status==='OPEN'?`<button class="b p" id="conv">Convert to invoice</button>`:''}

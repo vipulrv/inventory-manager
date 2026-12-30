@@ -47,7 +47,7 @@ class Api {
     Item updateItem(@PathVariable Long id, @RequestBody Item in) {
         Item it = items.findById(id).orElseThrow(() -> new IllegalArgumentException("Item not found"));
         it.name = in.name; it.category = in.category; it.unit = in.unit;
-        it.brand = in.brand; it.cost = in.cost; it.price = in.price; it.reorderLevel = in.reorderLevel;
+        it.brand = in.brand; it.priceUnit = in.priceUnit; it.weightPerPiece = in.weightPerPiece; it.cost = in.cost; it.price = in.price; it.reorderLevel = in.reorderLevel;
         it.stock = in.stock;  // allows manual stock correction
         return items.save(it);
     }
@@ -68,6 +68,7 @@ class Api {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("supplier", s);
             m.put("totalQty", ps.stream().mapToDouble(p -> p.qty).sum());
+            m.put("totalWeight", ps.stream().mapToDouble(p -> p.weight == null ? 0 : p.weight).sum());
             m.put("lastDate", ps.get(0).date);
             m.put("lastUnitCost", ps.get(0).unitCost);
             m.put("deliveries", ps.size());
@@ -107,6 +108,7 @@ class Api {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("item", it);
             m.put("totalQty", ps.stream().mapToDouble(p -> p.qty).sum());
+            m.put("totalWeight", ps.stream().mapToDouble(p -> p.weight == null ? 0 : p.weight).sum());
             m.put("lastDate", ps.get(0).date);
             m.put("lastUnitCost", ps.get(0).unitCost);
             out.add(m);
@@ -115,7 +117,7 @@ class Api {
     }
 
     // ---------- Receiving stock ----------
-    record Receive(Long itemId, Long supplierId, double qty, Double unitCost, LocalDate date) {}
+    record Receive(Long itemId, Long supplierId, double qty, Double weight, Double unitCost, LocalDate date) {}
 
     @PostMapping("/receive")
     @Transactional
@@ -126,6 +128,11 @@ class Api {
         Purchase p = new Purchase();
         p.itemId = it.id; p.supplierId = r.supplierId(); p.qty = r.qty();
         p.unitCost = r.unitCost() != null ? r.unitCost() : it.cost;
+        if (it.byWeight()) {
+            double w = r.weight() != null && r.weight() > 0 ? r.weight() : r.qty() * it.wpp();
+            require(w > 0, "Enter the billed weight (this item has no average weight per piece set)");
+            p.weight = round3(w);
+        }
         p.date = r.date() != null ? r.date() : LocalDate.now();
         purchases.save(p);
         it.stock = round3(it.stock + r.qty());
@@ -159,6 +166,13 @@ class Api {
                 Item it = items.findById(l.itemId).orElseThrow(() -> new IllegalArgumentException("Item not found"));
                 n.description = (it.brand != null && !it.brand.isBlank() ? it.brand.trim() + " " : "") + it.name;
                 n.price = l.price > 0 ? l.price : it.price;
+                n.unit = it.unit;
+                if (it.byWeight()) {
+                    n.priceUnit = it.priceUnit;
+                    double w = l.weight != null && l.weight > 0 ? l.weight : l.qty * it.wpp();
+                    require(w > 0, "Enter the billed weight for " + it.name);
+                    n.weight = round3(w);
+                }
             } else { n.description = l.description; n.price = l.price; }
             d.lines.add(n);
         }
@@ -177,6 +191,7 @@ class Api {
         for (DocLine l : q.lines) {
             DocLine n = new DocLine();
             n.itemId = l.itemId; n.description = l.description; n.qty = l.qty; n.price = l.price;
+            n.weight = l.weight; n.unit = l.unit; n.priceUnit = l.priceUnit;
             d.lines.add(n);
         }
         Doc inv = finish(d);
@@ -204,7 +219,7 @@ class Api {
                 items.save(it);
             }
         }
-        d.total = Math.round(d.lines.stream().mapToDouble(l -> l.qty * l.price).sum() * 100) / 100.0;
+        d.total = Math.round(d.lines.stream().mapToDouble(l -> Math.round((l.weight != null && l.weight > 0 ? l.weight : l.qty) * l.price * 100) / 100.0).sum() * 100) / 100.0;
         d.number = "TMP";
         d = docs.saveAndFlush(d);
         d.number = (d.type.equals("QUOTE") ? "Q-" : "INV-") + String.format("%04d", d.id);
@@ -218,7 +233,7 @@ class Api {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("itemCount", all.size());
         m.put("lowCount", items.low().size());
-        m.put("stockValue", Math.round(all.stream().mapToDouble(i -> i.stock * i.cost).sum() * 100) / 100.0);
+        m.put("stockValue", Math.round(all.stream().mapToDouble(Item::stockValue).sum() * 100) / 100.0);
         m.put("supplierCount", suppliers.count());
         m.put("openQuotes", docs.findByTypeOrderByIdDesc("QUOTE").stream().filter(d -> d.status.equals("OPEN")).count());
         m.put("unpaidInvoices", docs.findByTypeOrderByIdDesc("INVOICE").stream().filter(d -> d.status.equals("UNPAID")).count());

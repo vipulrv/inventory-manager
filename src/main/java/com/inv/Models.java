@@ -21,6 +21,13 @@ class Item {
     public double price;        // what we charge
     public double stock;
     public double reorderLevel;   // low-stock when stock <= reorderLevel
+    public String priceUnit;        // e.g. "kg": cost and price are per this unit while stock is counted in `unit` (pieces). Blank = per stock unit.
+    public Double weightPerPiece;   // average weight of one piece in priceUnit (used to suggest billed weight)
+
+    boolean byWeight() { return priceUnit != null && !priceUnit.isBlank(); }
+    double wpp() { return weightPerPiece == null ? 0 : weightPerPiece; }
+    /** Value of stock on hand at cost. */
+    double stockValue() { return stock * (byWeight() ? wpp() : 1) * cost; }
 
     static Item of(String sku, String name, String cat, String unit, double cost, double price, double stock, double reorder) {
         Item i = new Item();
@@ -52,6 +59,7 @@ class Purchase {
     public Long itemId;
     public Long supplierId;
     public double qty;
+    public Double weight;           // billed weight (kg) when the item is bought by weight
     public double unitCost;
     public LocalDate date;
 }
@@ -62,6 +70,9 @@ class DocLine {
     public Long itemId;
     public String description;
     public double qty;
+    public Double weight;           // billed weight; when set, amount = weight x price
+    public String unit;             // stock unit snapshot (pcs)
+    public String priceUnit;        // price unit snapshot (kg)
     public double price;
 }
 
