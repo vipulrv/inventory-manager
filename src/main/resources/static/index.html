@@ -84,7 +84,7 @@ async inventory(){
    <div style="overflow-x:auto"><table><tr>${th('sku','Code')}${th('brand','Brand')}${th('name','Name / size')}${th('category','Category')}${th('cost','Cost price',1)}${th('price','Selling price',1)}${th('margin','Margin',1)}${th('stock','In stock',1)}${th('value','Stock value (cost)',1)}<th>Status</th><th></th></tr>
    ${rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.brand)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td>
    <td class="n">${i.cost>0?Math.round((i.price-i.cost)/i.cost*100)+'%':'–'}</td><td class="n">${i.stock} ${esc(i.unit)}</td><td class="n">${money(i.stock*i.cost)}</td><td>${stockBadge(i)}</td>
-   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button> <button class="b s del" onclick="deleteItem(${i.id})">Delete</button></td></tr>`).join('')||'<tr><td colspan=11 class="mut">No items found.</td></tr>'}
+   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button> <button class="b s" onclick="itemForm(null,${i.id})">Duplicate</button> <button class="b s del" onclick="deleteItem(${i.id})">Delete</button></td></tr>`).join('')||'<tr><td colspan=11 class="mut">No items found.</td></tr>'}
    <tr style="font-weight:600"><td colspan=8>Total for ${rows.length} item(s)</td><td class="n">${money(tCost)}</td><td colspan=2 class="mut">Selling value: ${money(tSell)}</td></tr></table></div></div>`;
   window._rows=rows;
   const inp=$('#q'); if(S.focus){inp.focus();inp.setSelectionRange(S.q.length,S.q.length)}
@@ -116,9 +116,11 @@ async function deleteItem(id){
   if(!confirm('Delete "'+it.name+'" ('+it.sku+') permanently?\n\nExisting quotes, invoices and supplier history will keep their records.'))return;
   try{await api('/items/'+id,'DELETE');render()}catch(e){alert(e.message)}
 }
-async function itemForm(id){
-  const i=id?(await api('/items?q=')).find(x=>x.id===id):{sku:'',brand:'',name:'',category:'',unit:'pcs',cost:0,price:0,stock:0,reorderLevel:5};
-  modal(`<h2>${id?'Edit':'New'} item</h2><div class="form">
+async function itemForm(id,copyId){
+  const src=id||copyId;
+  let i=src?(await api("/items")).find(x=>x.id===src):{sku:"",brand:"",name:"",category:"",unit:"pcs",cost:0,price:0,stock:0,reorderLevel:5};
+  if(copyId) i={...i,sku:"",stock:0};   // duplicate: keep details, new code, no stock yet
+  modal(`<h2>${id?"Edit":copyId?"Duplicate item":"New"} item</h2>${copyId?`<p class="mut">Copied from <b>${esc(i.name)}</b>. Change the name or anything else, then save. Stock starts at 0; use Receive to add stock.</p>`:""}<div class="form">
    <label>Item code (optional)<input id="f_sku" placeholder="auto if blank" value="${esc(i.sku)}" ${id?"disabled":""}></label><label>Brand<input id="f_brand" value="${esc(i.brand)}"></label><label>Name<input id="f_name" value="${esc(i.name)}"></label>
    <label>Category<input id="f_cat" value="${esc(i.category)}"></label><label>Unit<input id="f_unit" value="${esc(i.unit)}"></label>
    <label>Cost price<input id="f_cost" type="number" step="0.01" value="${i.cost}"></label><label>Selling price<input id="f_price" type="number" step="0.01" value="${i.price}"></label>
