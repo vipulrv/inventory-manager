@@ -14,14 +14,15 @@ class Item {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     @Column(unique = true, nullable = false) public String sku;
     @Column(nullable = false) public String name;
+    public String brand;
     public String category;
     public String unit;
     public double cost;         // what we pay
     public double price;        // what we charge
-    public int stock;
-    public int reorderLevel;    // low-stock when stock <= reorderLevel
+    public double stock;
+    public double reorderLevel;   // low-stock when stock <= reorderLevel
 
-    static Item of(String sku, String name, String cat, String unit, double cost, double price, int stock, int reorder) {
+    static Item of(String sku, String name, String cat, String unit, double cost, double price, double stock, double reorder) {
         Item i = new Item();
         i.sku = sku; i.name = name; i.category = cat; i.unit = unit;
         i.cost = cost; i.price = price; i.stock = stock; i.reorderLevel = reorder;
@@ -50,7 +51,7 @@ class Purchase {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     public Long itemId;
     public Long supplierId;
-    public int qty;
+    public double qty;
     public double unitCost;
     public LocalDate date;
 }
@@ -60,7 +61,7 @@ class DocLine {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     public Long itemId;
     public String description;
-    public int qty;
+    public double qty;
     public double price;
 }
 
@@ -83,7 +84,7 @@ class Doc {
 }
 
 interface ItemRepo extends JpaRepository<Item, Long> {
-    @Query("select i from Item i where lower(i.name) like lower(concat('%',:q,'%')) or lower(i.sku) like lower(concat('%',:q,'%')) or lower(i.category) like lower(concat('%',:q,'%')) order by i.name")
+    @Query("select i from Item i where lower(i.name) like lower(concat('%',:q,'%')) or lower(i.sku) like lower(concat('%',:q,'%')) or lower(i.brand) like lower(concat('%',:q,'%')) or lower(i.category) like lower(concat('%',:q,'%')) order by i.name")
     List<Item> search(@Param("q") String q);
 
     @Query("select i from Item i where i.stock <= i.reorderLevel order by i.stock")

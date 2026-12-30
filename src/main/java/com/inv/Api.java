@@ -30,9 +30,16 @@ class Api {
 
     @PostMapping("/items")
     Item createItem(@RequestBody Item in) {
-        require(in.sku != null && !in.sku.isBlank() && in.name != null && !in.name.isBlank(), "SKU and name are required");
-        require(!items.existsBySku(in.sku.trim()), "SKU already exists");
-        in.id = null; in.sku = in.sku.trim();
+        require(in.name != null && !in.name.isBlank(), "Name is required");
+        in.id = null;
+        if (in.sku == null || in.sku.isBlank()) {          // no code given: generate ITM-0001, ITM-0002 ...
+            in.sku = "TMP-" + UUID.randomUUID();
+            Item saved = items.save(in);
+            saved.sku = String.format("ITM-%04d", saved.id);
+            return items.save(saved);
+        }
+        in.sku = in.sku.trim();
+        require(!items.existsBySku(in.sku), "Item code already exists. Leave it blank to auto-generate one.");
         return items.save(in);
     }
 
@@ -40,7 +47,7 @@ class Api {
     Item updateItem(@PathVariable Long id, @RequestBody Item in) {
         Item it = items.findById(id).orElseThrow(() -> new IllegalArgumentException("Item not found"));
         it.name = in.name; it.category = in.category; it.unit = in.unit;
-        it.cost = in.cost; it.price = in.price; it.reorderLevel = in.reorderLevel;
+        it.brand = in.brand; it.cost = in.cost; it.price = in.price; it.reorderLevel = in.reorderLevel;
         it.stock = in.stock;  // allows manual stock correction
         return items.save(it);
     }
@@ -60,7 +67,7 @@ class Api {
             if (s == null) return;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("supplier", s);
-            m.put("totalQty", ps.stream().mapToInt(p -> p.qty).sum());
+            m.put("totalQty", ps.stream().mapToDouble(p -> p.qty).sum());
             m.put("lastDate", ps.get(0).date);
             m.put("lastUnitCost", ps.get(0).unitCost);
             m.put("deliveries", ps.size());
@@ -99,7 +106,7 @@ class Api {
             if (it == null) return;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("item", it);
-            m.put("totalQty", ps.stream().mapToInt(p -> p.qty).sum());
+            m.put("totalQty", ps.stream().mapToDouble(p -> p.qty).sum());
             m.put("lastDate", ps.get(0).date);
             m.put("lastUnitCost", ps.get(0).unitCost);
             out.add(m);
@@ -108,7 +115,7 @@ class Api {
     }
 
     // ---------- Receiving stock ----------
-    record Receive(Long itemId, Long supplierId, int qty, Double unitCost, LocalDate date) {}
+    record Receive(Long itemId, Long supplierId, double qty, Double unitCost, LocalDate date) {}
 
     @PostMapping("/receive")
     @Transactional
@@ -121,7 +128,7 @@ class Api {
         p.unitCost = r.unitCost() != null ? r.unitCost() : it.cost;
         p.date = r.date() != null ? r.date() : LocalDate.now();
         purchases.save(p);
-        it.stock += r.qty();
+        it.stock = round3(it.stock + r.qty());
         if (r.unitCost() != null) it.cost = r.unitCost();
         return items.save(it);
     }
@@ -150,7 +157,7 @@ class Api {
             n.itemId = l.itemId; n.qty = l.qty;
             if (l.itemId != null) {
                 Item it = items.findById(l.itemId).orElseThrow(() -> new IllegalArgumentException("Item not found"));
-                n.description = it.name;
+                n.description = (it.brand != null && !it.brand.isBlank() ? it.brand.trim() + " " : "") + it.name;
                 n.price = l.price > 0 ? l.price : it.price;
             } else { n.description = l.description; n.price = l.price; }
             d.lines.add(n);
@@ -192,8 +199,8 @@ class Api {
             for (DocLine l : d.lines) {
                 if (l.itemId == null) continue;
                 Item it = items.findById(l.itemId).orElseThrow();
-                require(it.stock >= l.qty, "Not enough stock for " + it.name + " (have " + it.stock + ", need " + l.qty + ")");
-                it.stock -= l.qty;
+                require(it.stock >= l.qty, "Not enough stock for " + it.name + " (have " + fmt(it.stock) + ", need " + fmt(l.qty) + ")");
+                it.stock = round3(it.stock - l.qty);
                 items.save(it);
             }
         }
@@ -218,6 +225,8 @@ class Api {
         return m;
     }
 
+    private static double round3(double d) { return Math.round(d * 1000) / 1000.0; }
+    private static String fmt(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
     private static void require(boolean ok, String msg) { if (!ok) throw new IllegalArgumentException(msg); }
 }
 
