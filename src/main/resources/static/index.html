@@ -13,7 +13,7 @@ main{max-width:1100px;margin:20px auto;padding:0 16px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.grow{flex:1}
 h2{margin:0 0 12px;font-size:17px}
 table{width:100%;border-collapse:collapse}th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}
-th{font-size:12px;text-transform:uppercase;color:var(--mut);letter-spacing:.03em}td.n,th.n{text-align:right}
+td:first-child{white-space:nowrap}th.sortable{cursor:pointer;user-select:none}th{font-size:12px;text-transform:uppercase;color:var(--mut);letter-spacing:.03em}td.n,th.n{text-align:right}
 input,select,textarea{font:inherit;padding:7px 9px;border:1px solid #c9ced8;border-radius:6px;background:#fff;max-width:100%}
 button.b{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #c9ced8;background:#fff;cursor:pointer}
 button.b.p{background:var(--pri);border-color:var(--pri);color:#fff}button.b.s{padding:3px 8px;font-size:12px}
@@ -40,6 +40,11 @@ async function api(path,method='GET',body){
 }
 const tabs={dashboard:'Dashboard',inventory:'Inventory',suppliers:'Suppliers',quotes:'Quotes',invoices:'Invoices'};
 let tab='dashboard';
+const invState={q:'',cat:'',low:false,sort:'name',dir:1,focus:false};
+function sortBy(k){const S=invState;S.dir=S.sort===k?-S.dir:1;S.sort=k;S.focus=false;views.inventory()}
+function exportCsv(){const h=['SKU','Name','Category','Unit','Cost price','Selling price','Stock','Reorder level'];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv=[h.map(q).join(',')].concat(window._rows.map(i=>[i.sku,i.name,i.category,i.unit,i.cost,i.price,i.stock,i.reorderLevel].map(q).join(','))).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='inventory.csv';a.click()}
 $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('');
 $('#nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;render()}};
 async function render(){
@@ -60,16 +65,32 @@ async dashboard(){
    ${low.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.name)}</td><td class="n"><b>${i.stock}</b></td><td class="n">${i.reorderLevel}</td>
    <td class="n"><button class="b s" onclick="receiveForm(${i.id})">Restock</button> <button class="b s" onclick="itemSuppliers(${i.id})">Past suppliers</button></td></tr>`).join('')}</table>`:'<p class="mut">Everything is above its reorder level 🎉</p>'}</div>`;
 },
-async inventory(q=''){
-  const items=await api('/items?q='+encodeURIComponent(q));
-  $('#main').innerHTML=`<div class="card"><div class="row"><input id="q" class="grow" placeholder="Search by name, SKU or category…" value="${esc(q)}">
-   <button class="b p" onclick="itemForm()">+ New item</button></div>
-   <table><tr><th>SKU</th><th>Name</th><th>Category</th><th class="n">Cost</th><th class="n">Price</th><th class="n">Stock</th><th></th><th></th></tr>
-   ${items.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td>
-   <td class="n">${i.stock} ${esc(i.unit)}</td><td>${stockBadge(i)}</td>
-   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button></td></tr>`).join('')||'<tr><td colspan=8 class="mut">No items found.</td></tr>'}</table></div>`;
-  const inp=$('#q'); inp.focus(); inp.setSelectionRange(q.length,q.length);
-  let t; inp.oninput=()=>{clearTimeout(t);t=setTimeout(()=>views.inventory(inp.value),250)};
+async inventory(){
+  const S=invState, all=await api('/items');
+  const cats=[...new Set(all.map(i=>i.category).filter(Boolean))].sort();
+  const q=S.q.toLowerCase();
+  let rows=all.filter(i=>(!S.low||i.stock<=i.reorderLevel)&&(!S.cat||i.category===S.cat)&&
+    (!q||[i.name,i.sku,i.category].some(v=>(v||'').toLowerCase().includes(q))));
+  const val={name:i=>i.name.toLowerCase(),sku:i=>i.sku.toLowerCase(),category:i=>(i.category||'').toLowerCase(),
+    cost:i=>i.cost,price:i=>i.price,margin:i=>i.price-i.cost,stock:i=>i.stock,value:i=>i.stock*i.cost}[S.sort];
+  rows.sort((a,b)=>(val(a)>val(b)?1:val(a)<val(b)?-1:0)*S.dir);
+  const tCost=rows.reduce((s,i)=>s+i.stock*i.cost,0), tSell=rows.reduce((s,i)=>s+i.stock*i.price,0);
+  const th=(k,l,n)=>`<th class="${n?'n ':''}sortable" onclick="sortBy('${k}')">${l}${S.sort===k?(S.dir>0?' ▲':' ▼'):''}</th>`;
+  $('#main').innerHTML=`<div class="card"><div class="row"><h2 class="grow" style="margin:0">All items <span class="mut">(${rows.length} of ${all.length})</span></h2>
+   <button class="b" onclick="exportCsv()">⬇ Export CSV</button><button class="b p" onclick="itemForm()">+ New item</button></div>
+   <div class="row"><input id="q" class="grow" placeholder="Search by name, SKU or category…" value="${esc(S.q)}">
+   <select id="cat"><option value="">All categories</option>${cats.map(c=>`<option ${c===S.cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
+   <label><input type="checkbox" id="low" ${S.low?'checked':''}> Low stock only</label></div>
+   <div style="overflow-x:auto"><table><tr>${th('sku','SKU')}${th('name','Name')}${th('category','Category')}${th('cost','Cost price',1)}${th('price','Selling price',1)}${th('margin','Margin',1)}${th('stock','In stock',1)}${th('value','Stock value (cost)',1)}<th>Status</th><th></th></tr>
+   ${rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td>
+   <td class="n">${i.cost>0?Math.round((i.price-i.cost)/i.cost*100)+'%':'–'}</td><td class="n">${i.stock} ${esc(i.unit)}</td><td class="n">${money(i.stock*i.cost)}</td><td>${stockBadge(i)}</td>
+   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button></td></tr>`).join('')||'<tr><td colspan=10 class="mut">No items found.</td></tr>'}
+   <tr style="font-weight:600"><td colspan=7>Total for ${rows.length} item(s)</td><td class="n">${money(tCost)}</td><td colspan=2 class="mut">Selling value: ${money(tSell)}</td></tr></table></div></div>`;
+  window._rows=rows;
+  const inp=$('#q'); if(S.focus){inp.focus();inp.setSelectionRange(S.q.length,S.q.length)}
+  let t; inp.oninput=()=>{clearTimeout(t);t=setTimeout(()=>{S.q=inp.value;S.focus=true;views.inventory()},200)};
+  $('#cat').onchange=e=>{S.cat=e.target.value;S.focus=false;views.inventory()};
+  $('#low').onchange=e=>{S.low=e.target.checked;S.focus=false;views.inventory()};
 },
 async suppliers(){
   const list=await api('/suppliers');
