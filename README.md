@@ -5,7 +5,7 @@
     sudo -u postgres psql -c "CREATE DATABASE inventory OWNER inventory;"
 
 ## Run
-    mvn spring-boot:run
+    ./mvnw spring-boot:run     (Windows cmd/PowerShell: mvnw.cmd spring-boot:run)
 Open http://localhost:8080 (tables are created automatically; sample data loads on first run).
 
 ## Custom DB settings
