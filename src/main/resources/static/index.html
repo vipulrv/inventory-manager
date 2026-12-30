@@ -13,7 +13,7 @@ main{max-width:1100px;margin:20px auto;padding:0 16px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.grow{flex:1}
 h2{margin:0 0 12px;font-size:17px}
 table{width:100%;border-collapse:collapse}th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}
-td:first-child{white-space:nowrap}th.sortable{cursor:pointer;user-select:none}th{font-size:12px;text-transform:uppercase;color:var(--mut);letter-spacing:.03em}td.n,th.n{text-align:right}
+td:first-child{white-space:nowrap}button.del{color:#b91c1c;border-color:#fca5a5}th.sortable{cursor:pointer;user-select:none}th{font-size:12px;text-transform:uppercase;color:var(--mut);letter-spacing:.03em}td.n,th.n{text-align:right}
 input,select,textarea{font:inherit;padding:7px 9px;border:1px solid #c9ced8;border-radius:6px;background:#fff;max-width:100%}
 button.b{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #c9ced8;background:#fff;cursor:pointer}
 button.b.p{background:var(--pri);border-color:var(--pri);color:#fff}button.b.s{padding:3px 8px;font-size:12px}
@@ -84,7 +84,7 @@ async inventory(){
    <div style="overflow-x:auto"><table><tr>${th('sku','SKU')}${th('name','Name')}${th('category','Category')}${th('cost','Cost price',1)}${th('price','Selling price',1)}${th('margin','Margin',1)}${th('stock','In stock',1)}${th('value','Stock value (cost)',1)}<th>Status</th><th></th></tr>
    ${rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td>
    <td class="n">${i.cost>0?Math.round((i.price-i.cost)/i.cost*100)+'%':'–'}</td><td class="n">${i.stock} ${esc(i.unit)}</td><td class="n">${money(i.stock*i.cost)}</td><td>${stockBadge(i)}</td>
-   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button></td></tr>`).join('')||'<tr><td colspan=10 class="mut">No items found.</td></tr>'}
+   <td class="n" style="white-space:nowrap"><button class="b s" onclick="receiveForm(${i.id})">Receive</button> <button class="b s" onclick="itemSuppliers(${i.id})">Suppliers</button> <button class="b s" onclick="itemForm(${i.id})">Edit</button> <button class="b s del" onclick="deleteItem(${i.id})">Delete</button></td></tr>`).join('')||'<tr><td colspan=10 class="mut">No items found.</td></tr>'}
    <tr style="font-weight:600"><td colspan=7>Total for ${rows.length} item(s)</td><td class="n">${money(tCost)}</td><td colspan=2 class="mut">Selling value: ${money(tSell)}</td></tr></table></div></div>`;
   window._rows=rows;
   const inp=$('#q'); if(S.focus){inp.focus();inp.setSelectionRange(S.q.length,S.q.length)}
@@ -111,6 +111,11 @@ async function docList(type){
 }
 
 // ---- Item forms ----
+async function deleteItem(id){
+  const it=window._rows.find(x=>x.id===id);
+  if(!confirm('Delete "'+it.name+'" ('+it.sku+') permanently?\n\nExisting quotes, invoices and supplier history will keep their records.'))return;
+  try{await api('/items/'+id,'DELETE');render()}catch(e){alert(e.message)}
+}
 async function itemForm(id){
   const i=id?(await api('/items?q=')).find(x=>x.id===id):{sku:'',name:'',category:'',unit:'pcs',cost:0,price:0,stock:0,reorderLevel:5};
   modal(`<h2>${id?'Edit':'New'} item</h2><div class="form">
